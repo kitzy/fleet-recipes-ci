@@ -1,0 +1,189 @@
+name: Test One Recipe
+
+# Called by test-recipes.yml, once per recipe:
+#   1. build    (macOS)  Run the recipe with AutoPkg, stopping before the upload.
+#   2. fleet    (Linux)  Upload to a throwaway Fleet server with FleetImporter,
+#                        then save the scripts and policy query Fleet stored.
+#   3. install  (macOS)  Run those scripts and queries on a clean Mac.
+# Fleet needs containers, which GitHub's macOS runners can't run, so it gets its
+# own Linux job.
+
+on:
+  workflow_call:
+    inputs:
+      recipe:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  AUTOPKG_VERSION: 3.0.0
+  FLEET_VERSION: v5.0.1
+  OSQUERY_VERSION: 5.24.1
+  RECIPE: ${{ inputs.recipe }}
+
+jobs:
+  build:
+    name: Build package
+    runs-on: macos-latest
+    timeout-minutes: 45
+    outputs:
+      artifact: ${{ steps.name.outputs.artifact }}
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        persist-credentials: false
+
+    - name: Name the artifacts
+      id: name
+      run: echo "artifact=$(basename "$RECIPE" .fleet.recipe.yaml)" >> "$GITHUB_OUTPUT"
+
+    - name: Install AutoPkg
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        gh release download "v$AUTOPKG_VERSION" --repo autopkg/autopkg \
+          --pattern "autopkg-$AUTOPKG_VERSION.pkg" --dir "$RUNNER_TEMP"
+        sudo installer -pkg "$RUNNER_TEMP/autopkg-$AUTOPKG_VERSION.pkg" -target /
+
+    - name: Add recipe repositories
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        # Read-only token, so GitHub release lookups aren't rate limited.
+        defaults write com.github.autopkg GITHUB_TOKEN "$GH_TOKEN"
+        defaults write com.github.autopkg RECIPE_SEARCH_DIRS -array \
+          . "$HOME/Library/AutoPkg/Recipes" /Library/AutoPkg/Recipes "$GITHUB_WORKSPACE"
+        # The documented list is what users follow, so test against it.
+        grep -oE '^autopkg repo-add [A-Za-z0-9._-]+' PARENT_RECIPE_DEPENDENCIES.md |
+          awk '{print $3}' | sort -u | xargs autopkg repo-add
+
+    - name: Run the recipe without uploading
+      env:
+        RECIPE_CI_OUTPUT: ${{ runner.temp }}/build
+      run: |
+        mkdir -p "$RECIPE_CI_OUTPUT"
+        # Swap in a FleetImporter that saves its inputs instead of uploading.
+        mv FleetImporter/FleetImporter.py FleetImporter/RealFleetImporter.py
+        cp tests/recipe_ci/capture_processor.py FleetImporter/FleetImporter.py
+        autopkg generate-recipe-map
+        autopkg run -vv --quiet "./$RECIPE"
+        test -s "$RECIPE_CI_OUTPUT/inputs.json"
+
+    - uses: actions/upload-artifact@v7
+      with:
+        name: build-${{ steps.name.outputs.artifact }}
+        path: ${{ runner.temp }}/build
+        if-no-files-found: error
+        retention-days: 1
+        compression-level: 0
+
+  fleet:
+    name: Upload to temporary Fleet
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      mysql:
+        image: mysql:8.0.44
+        env:
+          MYSQL_ROOT_PASSWORD: toor
+          MYSQL_DATABASE: fleet
+          MYSQL_USER: fleet
+          MYSQL_PASSWORD: insecure
+        ports: [ '3306:3306' ]
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -ufleet -pinsecure"
+          --health-interval 5s --health-timeout 5s --health-retries 30
+      redis:
+        image: redis:7
+        ports: [ '6379:6379' ]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        persist-credentials: false
+
+    - uses: actions/setup-python@v7
+      with:
+        python-version: '3.13'
+
+    - run: pip install PyYAML certifi
+
+    - uses: actions/download-artifact@v8
+      with:
+        name: build-${{ needs.build.outputs.artifact }}
+        path: ${{ runner.temp }}/build
+
+    - name: Start Fleet
+      run: |
+        cat > "$RUNNER_TEMP/fleet.env" <<'ENV'
+        FLEET_MYSQL_ADDRESS=127.0.0.1:3306
+        FLEET_MYSQL_DATABASE=fleet
+        FLEET_MYSQL_USERNAME=fleet
+        FLEET_MYSQL_PASSWORD=insecure
+        FLEET_REDIS_ADDRESS=127.0.0.1:6379
+        FLEET_SERVER_ADDRESS=127.0.0.1:8080
+        FLEET_SERVER_TLS=false
+        ENV
+        docker run --rm --network host --env-file "$RUNNER_TEMP/fleet.env" \
+          "fleetdm/fleet:$FLEET_VERSION" fleet prepare db --no-prompt
+        # Software deployment is a Premium feature. Fleet's EE license allows
+        # development and testing without a subscription, and --dev_license is
+        # Fleet's own key for that.
+        docker run --detach --name fleet --network host \
+          --env-file "$RUNNER_TEMP/fleet.env" \
+          "fleetdm/fleet:$FLEET_VERSION" fleet serve --dev_license
+
+    - name: Upload with FleetImporter
+      run: |
+        python tests/recipe_ci/import_to_fleet.py \
+          --recipe "$RECIPE" --build "$RUNNER_TEMP/build" \
+          --output "$RUNNER_TEMP/build/fleet.json"
+
+    - name: Show Fleet logs
+      if: failure()
+      run: docker logs --tail 200 fleet
+
+    - uses: actions/upload-artifact@v7
+      with:
+        name: fleet-${{ needs.build.outputs.artifact }}
+        path: ${{ runner.temp }}/build/fleet.json
+        if-no-files-found: error
+        retention-days: 7
+
+  install:
+    name: Install, check, uninstall
+    needs: [ build, fleet ]
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        persist-credentials: false
+
+    - uses: actions/download-artifact@v8
+      with:
+        name: build-${{ needs.build.outputs.artifact }}
+        path: ${{ runner.temp }}/build
+
+    - uses: actions/download-artifact@v8
+      with:
+        name: fleet-${{ needs.build.outputs.artifact }}
+        path: ${{ runner.temp }}/build
+
+    - name: Install osquery
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        gh release download "$OSQUERY_VERSION" --repo osquery/osquery \
+          --pattern "osquery-$OSQUERY_VERSION.pkg" --dir "$RUNNER_TEMP"
+        sudo installer -pkg "$RUNNER_TEMP/osquery-$OSQUERY_VERSION.pkg" -target /
+
+    - name: Install, check and uninstall
+      # Fleet runs scripts as root, so this does too.
+      run: sudo --preserve-env=GITHUB_ACTIONS,GITHUB_STEP_SUMMARY python3 tests/recipe_ci/check_install.py "$RUNNER_TEMP/build"
