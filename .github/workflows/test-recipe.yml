@@ -19,7 +19,8 @@ permissions:
   contents: read
 
 env:
-  AUTOPKG_VERSION: 3.0.0
+  # Not AUTOPKG_*: AutoPkg reads those variables as recipe inputs.
+  PINNED_AUTOPKG: 3.0.0
   FLEET_VERSION: v5.0.1
   OSQUERY_VERSION: 5.24.1
   RECIPE: ${{ inputs.recipe }}
@@ -44,9 +45,9 @@ jobs:
       env:
         GH_TOKEN: ${{ github.token }}
       run: |
-        gh release download "v$AUTOPKG_VERSION" --repo autopkg/autopkg \
-          --pattern "autopkg-$AUTOPKG_VERSION.pkg" --dir "$RUNNER_TEMP"
-        sudo installer -pkg "$RUNNER_TEMP/autopkg-$AUTOPKG_VERSION.pkg" -target /
+        gh release download "v$PINNED_AUTOPKG" --repo autopkg/autopkg \
+          --pattern "autopkg-$PINNED_AUTOPKG.pkg" --dir "$RUNNER_TEMP"
+        sudo installer -pkg "$RUNNER_TEMP/autopkg-$PINNED_AUTOPKG.pkg" -target /
 
     - name: Add recipe repositories
       env:
