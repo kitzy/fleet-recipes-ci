@@ -145,6 +145,7 @@ def main():
         "title": inputs["software_title"],
         "version": inputs["version"],
         "bundle_id": bundle_id,
+        "custom_policy": bool(inputs.get("auto_update_policy_query")),
         "policy_query": policy["query"] if policy else "",
         **{
             key: package.get(key) or ""

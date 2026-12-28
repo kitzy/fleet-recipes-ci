@@ -93,13 +93,26 @@ def installed_files(pkg_id, info):
     return [root / name for name in listing]
 
 
-def register_apps(files):
+def apps_on_disk():
+    """Return apps in the usual folders, including ones an installer moved there."""
+    folders = [Path("/Applications"), Path("/Library/Application Support")]
+    return {
+        app
+        for folder in folders
+        for pattern in ("*.app", "*/*.app")
+        for app in folder.glob(pattern)
+        # Skip helpers inside an app.
+        if not any(parent.suffix == ".app" for parent in app.parents)
+    }
+
+
+def register_apps(files, new_apps):
     """Tell LaunchServices about newly installed apps.
 
     osquery's apps table only lists apps LaunchServices knows, and it doesn't
     always notice new ones right away.
     """
-    apps = set()
+    apps = set(new_apps)
     for file in files:
         # Outermost app only: "A.app/Contents/Helper.app/x" gives "A.app".
         for parent in reversed(file.parents):
@@ -133,6 +146,7 @@ def check(folder, passed, warnings):
             # A helper inside an app we just removed is already gone.
             shutil.rmtree(app["path"], ignore_errors=True)
     before = receipts()
+    apps_before = apps_on_disk()
 
     if fleet["pre_install_query"]:
         if not query(fleet["pre_install_query"]):
@@ -155,23 +169,31 @@ def check(folder, passed, warnings):
         print(f"  {pkg_id} {info.get('pkg-version')}")
     files = [f for k, v in new_receipts.items() for f in installed_files(k, v)]
 
+    new_apps = apps_on_disk() - apps_before
+    apps = []
     if bundle_id:
         # The default policy also passes when the app is missing, so check for
         # the app itself first. It can take a moment to show up.
-        register_apps(files)
+        register_apps(files, new_apps)
         for _ in range(10):
             if apps := find_apps(bundle_id):
                 break
             time.sleep(3)
-        else:
-            raise CheckFailed(f"osquery can't find {bundle_id} after the install")
-        passed.append(
-            "Installed "
-            + ", ".join(
-                f"{a['path']} ({a['bundle_short_version']}, build {a['bundle_version']})"
-                for a in apps
+        message = f"osquery can't find {bundle_id} after the install"
+        if apps:
+            passed.append(
+                "Installed "
+                + ", ".join(
+                    f"{a['path']} ({a['bundle_short_version']}, build {a['bundle_version']})"
+                    for a in apps
+                )
             )
-        )
+        elif fleet["custom_policy"] and new_apps:
+            # A suite can skip some of its apps, depending on the macOS version.
+            warnings.append(message)
+            passed.append(f"Installed {', '.join(map(str, sorted(new_apps)))}")
+        else:
+            raise CheckFailed(message)
         for app in apps:
             if problem := gatekeeper_problem(app["path"]):
                 warnings.append(f"Gatekeeper rejects {problem}")
@@ -182,7 +204,15 @@ def check(folder, passed, warnings):
                 f"The auto-update policy fails right after installing {fleet['version']}, "
                 f"so Fleet would keep reinstalling it. Query: {fleet['policy_query']}"
             )
-        passed.append("Auto-update policy passes")
+        # A policy that looks for the wrong thing also passes. Asking for a
+        # different version must make it fail.
+        other_version = fleet["policy_query"].replace(fleet["version"], "0.0.0.1")
+        if query(other_version):
+            raise CheckFailed(
+                "The auto-update policy passes for any version, so Fleet would "
+                f"never update it. Query: {fleet['policy_query']}"
+            )
+        passed.append("Auto-update policy passes, and notices other versions")
     else:
         warnings.append(
             "No auto-update policy: the package has no app and the recipe sets no query"
@@ -192,6 +222,8 @@ def check(folder, passed, warnings):
     passed.append("Uninstall script ran")
 
     if bundle_id and (left := [a["path"] for a in apps if Path(a["path"]).exists()]):
+        raise CheckFailed(f"Still there after uninstalling: {', '.join(left)}")
+    if left := [str(app) for app in sorted(new_apps) if app.exists()]:
         raise CheckFailed(f"Still there after uninstalling: {', '.join(left)}")
     left = [str(f) for f in files if os.path.lexists(f)]
     if left:
