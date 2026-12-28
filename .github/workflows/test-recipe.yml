@@ -59,6 +59,9 @@ jobs:
         # The documented list is what users follow, so test against it.
         grep -oE '^autopkg repo-add [A-Za-z0-9._-]+' PARENT_RECIPE_DEPENDENCIES.md |
           awk '{print $3}' | sort -u | xargs autopkg repo-add
+        for name in kitzy homebysix; do
+          git -C "$HOME/Library/AutoPkg/RecipeRepos/com.github.autopkg.$name-recipes" apply -v "$GITHUB_WORKSPACE/patches/$name.patch"
+        done
 
     - name: Run the recipe without uploading
       env:
