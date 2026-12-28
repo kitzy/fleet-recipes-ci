@@ -1,0 +1,74 @@
+name: Test Recipes on macOS
+
+# Installs, checks and uninstalls recipes for real. Pull requests test only the
+# recipes they change. Run it by hand to test any recipe, or all of them.
+#
+# Uses only standard runners, which are free for public repositories, and needs
+# no secrets, so it also works for pull requests from forks.
+
+on:
+  pull_request:
+    branches: [ main, 'release/**' ]
+  workflow_dispatch:
+    inputs:
+      recipes:
+        description: 'Recipe paths separated by spaces, or "all"'
+        required: true
+        default: Caffeine/Caffeine.fleet.recipe.yaml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-recipes-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  select:
+    name: Choose recipes
+    runs-on: ubuntu-latest
+    outputs:
+      recipes: ${{ steps.select.outputs.recipes }}
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        fetch-depth: 0
+        persist-credentials: false
+
+    - id: select
+      env:
+        BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        REQUESTED: ${{ inputs.recipes }}
+      run: python3 tests/recipe_ci/select_recipes.py
+
+  test:
+    name: ${{ matrix.recipe }}
+    needs: select
+    if: needs.select.outputs.recipes != '[]'
+    strategy:
+      fail-fast: false
+      # Each recipe uses one macOS runner at a time. The org shares a small pool
+      # of them across its repos, so keep this low.
+      max-parallel: 2
+      matrix:
+        recipe: ${{ fromJSON(needs.select.outputs.recipes) }}
+    uses: ./.github/workflows/test-recipe.yml
+    with:
+      recipe: ${{ matrix.recipe }}
+
+  # One check with a fixed name, for branch protection. The jobs above are named
+  # after recipes, so their names change with each pull request.
+  result:
+    name: Recipe tests
+    needs: [ select, test ]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+    - env:
+        SELECT_RESULT: ${{ needs.select.result }}
+        TEST_RESULT: ${{ needs.test.result }}
+      run: |
+        echo "select: $SELECT_RESULT, test: $TEST_RESULT"
+        [ "$SELECT_RESULT" = success ]
+        # Skipped means the pull request doesn't change any recipes.
+        [ "$TEST_RESULT" = success ] || [ "$TEST_RESULT" = skipped ]
