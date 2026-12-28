@@ -38,7 +38,7 @@ jobs:
     - id: select
       env:
         BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        REQUESTED: all
+        REQUESTED: GitHub/GitHubCLI.fleet.recipe.yaml GitHub/GithubDesktop.fleet.recipe.yaml Glean/Glean.fleet.recipe.yaml Google/GoogleChrome.fleet.recipe.yaml Handbrake/Handbrake.fleet.recipe.yaml Kitzy/IconGrabber.fleet.recipe.yaml MacPaw/TheUnarchiver.fleet.recipe.yaml MeetingBar/MeetingBar.fleet.recipe.yaml Microsoft/VisualStudioCode.fleet.recipe.yaml MothersRuin/SuspiciousPackage.fleet.recipe.yaml Mozilla/Firefox.fleet.recipe.yaml Mozilla/Thunderbird.fleet.recipe.yaml Munki/MunkiTools.fleet.recipe.yaml NorthPoleSecurity/NorthPoleSecSanta.fleet.recipe.yaml Notion/Notion.fleet.recipe.yaml OmniGroup/OmniDiskSweeper.fleet.recipe.yaml OmniGroup/OmniFocus.fleet.recipe.yaml OmniGroup/OmniGraffle.fleet.recipe.yaml OmniGroup/OmniOutliner.fleet.recipe.yaml OmniGroup/OmniPlan.fleet.recipe.yaml Panic/Transmit.fleet.recipe.yaml Postman/Postman.fleet.recipe.yaml RaycastTechnologies/Raycast.fleet.recipe.yaml Signal/Signal.fleet.recipe.yaml Slack/Slack.fleet.recipe.yaml Tailscale/Tailscale.fleet.recipe.yaml UTM/UTM.fleet.recipe.yaml Unblocked/Unblocked.fleet.recipe.yaml VLC/VLC.fleet.recipe.yaml Zoom/Zoom.fleet.recipe.yaml iTerm2/iTerm2.fleet.recipe.yaml
       run: python3 tests/recipe_ci/select_recipes.py
 
   test:

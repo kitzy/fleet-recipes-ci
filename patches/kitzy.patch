@@ -1,13 +1,3 @@
-diff --git a/Anthropic/Claude.pkg.recipe.yaml b/Anthropic/Claude.pkg.recipe.yaml
-index 0980fc5..711a6e4 100644
---- a/Anthropic/Claude.pkg.recipe.yaml
-+++ b/Anthropic/Claude.pkg.recipe.yaml
-@@ -7,4 +7,4 @@ ParentRecipe: com.github.almenscorner.download.Claude
- Process:
- - Processor: AppPkgCreator
-   Arguments:
--    app_path: '%RECIPE_CACHE_DIR%/%NAME%.app'
-+    app_path: '%RECIPE_CACHE_DIR%/unpacked/Claude.app'
 diff --git a/GPG Suite/GPGSuite.pkg.recipe b/GPG Suite/GPGSuite.pkg.recipe
 index 35a7855..3481ffc 100644
 --- a/GPG Suite/GPGSuite.pkg.recipe	
@@ -21,20 +11,3 @@ index 35a7855..3481ffc 100644
  				<key>pkg_path</key>
  				<string>%RECIPE_CACHE_DIR%/GPGSuite-%version%.pkg</string>
  			</dict>
-diff --git a/Unblocked/Unblocked.download.recipe.yaml b/Unblocked/Unblocked.download.recipe.yaml
-index 41d2fb8..b04830e 100644
---- a/Unblocked/Unblocked.download.recipe.yaml
-+++ b/Unblocked/Unblocked.download.recipe.yaml
-@@ -21,8 +21,8 @@ Process:
- - Processor: EndOfCheckPhase
- - Arguments:
-     input_path: '%pathname%'
--    requirement: anchor apple generic and identifier "com.nextchaptersoftware.MacInstaller"
--      and (certificate leaf[field.1.2.840.113635.100.6.1.9] /* exists */ or certificate
--      1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13]
--      /* exists */ and certificate leaf[subject.OU] = "2FNXZ6K9M4")
-+    expected_authority_names:
-+    - 'Developer ID Installer: Next Chapter Software Inc (2FNXZ6K9M4)'
-+    - Developer ID Certification Authority
-+    - Apple Root CA
-   Processor: CodeSignatureVerifier
