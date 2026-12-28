@@ -62,7 +62,7 @@ def run_script(name, body, installer):
 def find_apps(bundle_id):
     safe_id = bundle_id.replace("'", "''")
     return query(
-        "SELECT path, bundle_short_version FROM apps "
+        "SELECT path, bundle_short_version, bundle_version FROM apps "
         f"WHERE bundle_identifier = '{safe_id}'"
     )
 
@@ -150,6 +150,9 @@ def check(folder, passed, warnings):
     new_receipts = {k: v for k, v in receipts().items() if before.get(k) != v}
     if not new_receipts:
         raise CheckFailed("The install left no package receipt")
+    print("Package receipts:")
+    for pkg_id, info in new_receipts.items():
+        print(f"  {pkg_id} {info.get('pkg-version')}")
     files = [f for k, v in new_receipts.items() for f in installed_files(k, v)]
 
     if bundle_id:
@@ -164,7 +167,10 @@ def check(folder, passed, warnings):
             raise CheckFailed(f"osquery can't find {bundle_id} after the install")
         passed.append(
             "Installed "
-            + ", ".join(f"{a['path']} ({a['bundle_short_version']})" for a in apps)
+            + ", ".join(
+                f"{a['path']} ({a['bundle_short_version']}, build {a['bundle_version']})"
+                for a in apps
+            )
         )
         for app in apps:
             if problem := gatekeeper_problem(app["path"]):
