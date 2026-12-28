@@ -19,7 +19,7 @@ Input:
   UNINSTALL_SCRIPT: ""
   PRE_INSTALL_QUERY: ""
   POST_INSTALL_SCRIPT: ""
-  AUTOMATIC_UPDATE_POLICY_QUERY: ""
+  AUTOMATIC_UPDATE_POLICY_QUERY: "SELECT 1 FROM apps WHERE bundle_identifier = 'net.domzilla.caffeine' AND bundle_short_version = '0.0.1';"
 
   # Optional: Label targeting (leave empty to target all hosts)
   # NOTE: Only one of these can be used at a time
