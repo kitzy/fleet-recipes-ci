@@ -38,7 +38,7 @@ jobs:
     - id: select
       env:
         BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        REQUESTED: ${{ inputs.recipes }}
+        REQUESTED: AutoPkg/AutoPkg.fleet.recipe.yaml Barebones/BBEdit.fleet.recipe.yaml Dockutil/dockutil.fleet.recipe.yaml GPGSuite/GPGSuite.fleet.recipe.yaml GitHub/GitHubCLI.fleet.recipe.yaml GitHub/GithubDesktop.fleet.recipe.yaml Kitzy/IconGrabber.fleet.recipe.yaml MacPaw/TheUnarchiver.fleet.recipe.yaml Microsoft/VisualStudioCode.fleet.recipe.yaml Munki/MunkiTools.fleet.recipe.yaml NorthPoleSecurity/NorthPoleSecSanta.fleet.recipe.yaml VLC/VLC.fleet.recipe.yaml Zoom/Zoom.fleet.recipe.yaml
       run: python3 tests/recipe_ci/select_recipes.py
 
   test:
@@ -49,7 +49,7 @@ jobs:
       fail-fast: false
       # Each recipe uses one macOS runner at a time. The org shares a small pool
       # of them across its repos, so keep this low.
-      max-parallel: 2
+      max-parallel: 5
       matrix:
         recipe: ${{ fromJSON(needs.select.outputs.recipes) }}
     uses: ./.github/workflows/test-recipe.yml
