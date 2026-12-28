@@ -38,7 +38,7 @@ jobs:
     - id: select
       env:
         BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        REQUESTED: ${{ inputs.recipes }}
+        REQUESTED: all
       run: python3 tests/recipe_ci/select_recipes.py
 
   test:
@@ -49,7 +49,7 @@ jobs:
       fail-fast: false
       # Each recipe uses one macOS runner at a time. The org shares a small pool
       # of them across its repos, so keep this low.
-      max-parallel: 2
+      max-parallel: 5
       matrix:
         recipe: ${{ fromJSON(needs.select.outputs.recipes) }}
     uses: ./.github/workflows/test-recipe.yml
